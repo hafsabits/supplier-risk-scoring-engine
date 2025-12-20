@@ -1,0 +1,93 @@
+services:
+  # 1. Database Service
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres_db
+    environment:
+      POSTGRES_DB: awarddb
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - scoring-net
+
+    # 2. Kafka Dependencies
+    zookeeper:
+      image: confluentinc/cp-zookeeper:7.5.0
+      container_name: zookeeper
+      environment:
+        ZOOKEEPER_CLIENT_PORT: 2181
+        ZOOKEEPER_TICK_TIME: 2000
+      networks:
+        - scoring-net
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # IMPORTANT: Use internal listener names here
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092 
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL # This is the key setting that forces internal communication
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - scoring-net
+  kafdrop:
+    image: obsidiandynamics/kafdrop:latest
+    container_name: kafdrop
+    restart: "always"
+    ports:
+      - "9000:9000"
+    environment:
+      # Connect Kafdrop to the internal Kafka network address
+      KAFKA_BROKERCONNECT: kafka:29092
+    depends_on:
+      - kafka
+    networks:
+      - scoring-net
+  # 3. Award Harvester Service (First App)
+  award-harvester-service:
+    build:
+      context: ./award-ingestion-service # Build context points to the harvester directory
+      dockerfile: Dockerfile
+    container_name: award_harvester
+    dep ends_on:
+      - kafka # Needs Kafka to be up
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # Add other environment variables as needed
+    networks:
+      - scoring-net
+
+  # 4. Award Processor Service (Second App - NEW)
+  award-processor-service:
+    build:
+      context: ./award-processor-service # Build context points to the new processor directory
+      dockerfile: Dockerfile
+    container_name: award_processor
+    depends_on:
+      - kafka
+      - postgres # Needs both Kafka and PostgreSQL to be up
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/awarddb
+      SPRING_DATASOURCE_USERNAME: user
+      SPRING_DATASOURCE_PASSWORD: password
+    networks:
+      - scoring-net
+
+volumes:
+  postgres_data: {}
+
+networks:
+  scoring-net:
+    driver: bridge

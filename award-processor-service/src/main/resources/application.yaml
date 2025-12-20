@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: Award Processor Service
+    
+  # --- Kafka Consumer Configuration ---
+  kafka:
+    consumer:
+      group-id: award-processor-group 
+      bootstrap-servers: kafka:29092    # kafka service defined in Docker Compose
+      auto-offset-reset: earliest      # start reading from the beginning if no offset is found
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "com.enterprise.spending.award_ingestion_service.dto" # trust DTO package
+        spring.json.value.default.type: com.enterprise.spending.award_processor_service.entity.AwardEntity # default type for deserialization
+
+  # --- Database Configuration ---
+  datasource:
+    url: jdbc:postgresql://postgres:5432/awarddb
+    username: user
+    password: password
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update # automatically create/update schema based on entities
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+# --- Custom Configuration ---
+app:
+  kafka:
+    topic: raw-awards-topic  # topic the Harvester is publishing to

@@ -4,7 +4,7 @@ spring:
   kafka:
     producers:
       # address of kafka broker
-      bootstrap-servers: localhost:9092
+      bootstrap-servers: kafka:29092
       # serializers tell kafka how to convert java objects (strings) into bytes
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -14,6 +14,6 @@ app:
   # name of kafka topic we will publish raw awards to
   kafka-topic: raw-awards-topic
   # base URL for the USAspending API
-  usaspending-api-url: https://api.usaspending.gov/api/v2/search
+  usaspending-api-url: https://api.usaspending.gov
   # fixed delay for scheduled task - 5 mins
   polling-delay-ms: 300000

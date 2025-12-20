@@ -1,17 +1,22 @@
 package com.enterprise.spending.award_ingestion_service.config;
 
-import com.springframework.context.annotation.Bean;
-import com.springframework.context.annotation.Configuration;
-import com.springframework.web.reactive.function.client.WebClient;
+import org.springframework.context.annotation.Bean;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.reactive.function.client.WebClient;
 
 // using webclient for API calls
+// this methods creates and configures webclient for the entire application
 
 @Configuration
 public class WebClientConfig {
-    // this methods creates and configures webclient for the entire application
+    @Value("${app.usaspending-api-url}")
+    private String apiUrl;
+    
+    @Bean
     public WebClient webClient() {
         return WebClient.builder()
-                .baseUrl("URL to be injected later")
-                .build()
+                .baseUrl(apiUrl)
+                .build();
     }
 }

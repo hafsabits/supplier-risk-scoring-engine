@@ -1,15 +1,19 @@
 package com.enterprise.spending.award_ingestion_service.service;
 
 import com.enterprise.spending.award_ingestion_service.dto.*; // imports files SpendingByAwardRequest & SpendingByAwardResponse
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.MediaType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.sterotype.Service;
+import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.List;
 
 // this class holds logic for polling and producing data from USAspending
 
@@ -31,13 +35,11 @@ public class AwardHarvesterService {
         this.kafkaTemplate = kafkaTemplate;
         this.webClient = webClient;
     }
-    // Spring @Scheduled (fixedDelayString): Understand why we used fixedDelayString instead of a static number,
-    // and how Spring interprets the property.
     
     // SUMMARY: This is the engine's main job. It runs on a schedule defined in application.yml
     // to check the USAspending API for new or updated contracts and grants.
     // It is designed to handle all pages of data one after the other until there are no more records.
-    @Scheduled(FixedDelayString = "${app.polling-delay-ms}") // FixedDelayString will read value from application.yml
+    @Scheduled(fixedDelayString = "${app.polling-delay-ms}")
     public void startAwardHarvesting() {
         System.out.println("Starting data harvesting cycle...");
         int currentPage = 1;
@@ -45,29 +47,38 @@ public class AwardHarvesterService {
         do {
             SpendingByAwardRequest requestBody = buildRequestBody(currentPage);
             SpendingByAwardResponse response = fetchPageOfAwards(requestBody);
+            processAndProduceAwards(response);
+            hasMorePages = response.getPageMetadata().getHasNext();
+            currentPage++;
         } while (hasMorePages);
-         
+        System.out.println("Data harvesting cycle complete. All available pages processed.");
     }
 
     // SUMMARY: This function builds the specific JSON structure required by the USAspending API.
     // It sets the date range, the award types we care about (Contracts and IDVs), and the page number.
     public SpendingByAwardRequest buildRequestBody(int page) {
         // fetch the last 30 days of data
-        String startDate = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
-        String endDate = LocalDate.now().minusDays(30).format(DateTimeFormatter.ISO_DATE);
+        String startDate = LocalDate.now().minusDays(30).format(DateTimeFormatter.ISO_DATE); 
+        String endDate = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
         TimePeriodObject timePeriod = TimePeriodObject.builder()
-            .start_date(startDate)
-            .end_date(endDate)
+            .startDate(startDate)
+            .endDate(endDate)
             .build();
-        AdvancedFilterObject filters = AdvancedFilterObject.build()
-            .award_type_codes(Arrays.asList("A", "B", "C", "D", "IDV_A", "IDV_B", "IDV_C", "IDV_D", "IDV_E"))
-            .time_period(Arrays.asList(timePeriod))
+        AdvancedFilterObject filters = AdvancedFilterObject.builder()
+            .award_type_codes(Arrays.asList("A", "B", "C", "D"))
+            .timePeriod(Arrays.asList(timePeriod))
+            .dateType("last_modified_date")
             .build();
+        List<String> fieldList = Arrays.asList("Award ID", "Recipient UEI", "Award Amount", "Last Modified Date");
         return SpendingByAwardRequest.builder()
             .filters(filters)
-            .fields(Arrays.asList("Award ID", "Recipient UEI", "Award Amount", "Last Modified Date"))
-            .limit(100)
+            .fields(fieldList)
+            .limit(30)
             .page(page)
+            .subawards(false)                 
+            .order("desc")                    
+            .sort(fieldList.get(0))           
+            .spending_level("awards")     
             .build();
     }
 
@@ -75,9 +86,9 @@ public class AwardHarvesterService {
     // It uses our injected WebClient to handle the POST request and automatically maps the 
     // received JSON data into our Java response DTOs.
     public SpendingByAwardResponse fetchPageOfAwards(SpendingByAwardRequest requestBody) {
-        // The WebClient is a non-blocking client, but we use .block() here to make the scheduled task sequential.
-        return WebClient.post()
-                .uri(apiUrl)
+        // use .block() here to make the scheduled task sequential.
+        return webClient.post()
+                .uri("/api/v2/search/spending_by_award/")
                 .contentType(MediaType.APPLICATION_JSON) // Tells the API we are sending JSON data
                 .bodyValue(requestBody) // Inserts our DTO object as the JSON request body
                 .retrieve() // Execute the request
@@ -93,10 +104,10 @@ public class AwardHarvesterService {
                     response.getResults().size(), response.getPageMetadata().getPage());
 
             for (Map<String, Object> award : response.getResults()) {
-                // We use the Award ID as the Kafka key for ordering/partitioning
+                // Award ID as the Kafka key for ordering/partitioning
                 String awardId = (String) award.get("Award ID"); 
                 
-                // We send the entire JSON object (converted to a string) as the value
+                // We send the entire JSON object as the value
                 sendAwardToKafka(awardId, award.toString()); 
             }
         }
@@ -105,7 +116,6 @@ public class AwardHarvesterService {
     // SUMMARY: This function is the actual interface to Kafka. 
     // It takes the award data and reliably sends it to the designated topic.
     public void sendAwardToKafka(String awardId, String awardJSON) {
-        // send raw json to kafka topic
         kafkaTemplate.send(kafkaTopic, awardId, awardJSON);
     }
 
