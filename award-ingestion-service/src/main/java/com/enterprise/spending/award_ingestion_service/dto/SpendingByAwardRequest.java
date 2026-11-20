@@ -18,11 +18,10 @@ public class SpendingByAwardRequest {
     // and using filters we retrieve only relevant info
     private List<String> fields; // specific columns we want from USASpending db
     private AdvancedFilterObject filters; // criteria to filter the awards
-    // do these two varaiable represent the number of records to filter through given a page number??
     private Integer limit; // number of records per page
     private Integer page; // current page we're requesting
-    private Boolean subawards;           // Default: false
-    private String order;                // Default: desc
-    private String sort;                 // Default: first field in 'fields' list
-    private String spending_level;       // Default: awards
+    private Boolean subawards;          
+    private String order;               
+    private String sort;                 
+    private String spending_level;    
 }

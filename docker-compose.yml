@@ -14,15 +14,15 @@ services:
     networks:
       - scoring-net
 
-    # 2. Kafka Dependencies
-    zookeeper:
-      image: confluentinc/cp-zookeeper:7.5.0
-      container_name: zookeeper
-      environment:
-        ZOOKEEPER_CLIENT_PORT: 2181
-        ZOOKEEPER_TICK_TIME: 2000
-      networks:
-        - scoring-net
+  # 2. Kafka Dependencies
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - scoring-net
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
@@ -60,7 +60,7 @@ services:
       context: ./award-ingestion-service # Build context points to the harvester directory
       dockerfile: Dockerfile
     container_name: award_harvester
-    dep ends_on:
+    depends_on:
       - kafka # Needs Kafka to be up
     environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092

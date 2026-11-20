@@ -1,18 +1,16 @@
 spring:
   application:
     name: Award Processor Service
-    
+
   # --- Kafka Consumer Configuration ---
   kafka:
     consumer:
-      group-id: award-processor-group 
+      group-id: award-processor-group
       bootstrap-servers: kafka:29092    # kafka service defined in Docker Compose
-      auto-offset-reset: earliest      # start reading from the beginning if no offset is found
+      auto-offset-reset: earliest       # start reading from the beginning if no offset is found
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-      properties:
-        spring.json.trusted.packages: "com.enterprise.spending.award_ingestion_service.dto" # trust DTO package
-        spring.json.value.default.type: com.enterprise.spending.award_processor_service.entity.AwardEntity # default type for deserialization
+      # read each message as plain text; AwardConsumerService turns it into an AwardEntity
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
   # --- Database Configuration ---
   datasource:

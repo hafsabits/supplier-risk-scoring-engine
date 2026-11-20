@@ -1,16 +1,22 @@
 package com.enterprise.spending.award_ingestion_service.dto;
 
-import java.util.List;
-import lombok.Builder;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 // SUMMARY: This DTO defines the date range for the awards we are interested in.
-// We will set a range (e.g., the last 30 days) to keep our data fresh.
+// @Data adds getters. Without getters, Jackson can't see the private fields,
+// so the API would receive an empty time_period.
+@Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class TimePeriodObject {
     @JsonProperty("start_date")
     private String startDate;
-    
+
     @JsonProperty("end_date")
     private String endDate;
 }

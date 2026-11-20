@@ -2,7 +2,7 @@ spring:
   application:
     name: Award Ingestion Service
   kafka:
-    producers:
+    producer:
       # address of kafka broker
       bootstrap-servers: kafka:29092
       # serializers tell kafka how to convert java objects (strings) into bytes
