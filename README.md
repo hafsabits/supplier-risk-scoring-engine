@@ -11,6 +11,7 @@ USAspending API
 award-ingestion-service ──► Kafka (raw-awards-topic) ──► award-processor-service
                                                               │  saves awards
                                                               │  scores vendors every hour
+                                                              │  serves REST API + dashboard (:8080)
                                                               ▼
                                                          PostgreSQL
                                                   watchlist · awards · vendor_scores
@@ -36,13 +37,24 @@ Vendors flagged as **dedicated operators** (national labs and other FFRDC / M&O 
    docker compose up --build
    ```
 3. Add vendors to the `watchlist` table (and set `dedicated_operator = true` for FFRDC / M&O operators), then restart the harvester.
-4. Scores appear in the `vendor_scores` table about 2 minutes after the processor starts.
+4. Scores appear about 2 minutes after the processor starts. Open the dashboard at http://localhost:8080/.
 
-Run the scoring unit tests:
+Run the unit tests:
 
 ```bash
-cd award-processor-service && ./mvnw test -Dtest=RiskScoringRulesTest -Dsurefire.failIfNoSpecifiedTests=false
+cd award-processor-service && ./mvnw test -Dtest='RiskScoringRulesTest,VendorControllerTest' -Dsurefire.failIfNoSpecifiedTests=false
 ```
+
+## Dashboard & API
+
+**Dashboard** (http://localhost:8080/): a table of scored vendors with search and tier filters. Click a vendor to see its score breakdown, the reasons behind it, and its dollars by agency.
+
+**REST API:**
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/vendors` | All scored vendors, highest risk first |
+| `GET /api/vendors/{uei}` | One vendor's score, reasons and dollars by agency (404 if unknown) |
 
 ## Known issues / fixes needed
 
