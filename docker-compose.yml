@@ -76,6 +76,8 @@ services:
       context: ./award-processor-service # Build context points to the new processor directory
       dockerfile: Dockerfile
     container_name: award_processor
+    ports:
+      - "8080:8080"   # laptop port : container port, so the browser can reach the API
     depends_on:
       - kafka
       - postgres # Needs both Kafka and PostgreSQL to be up

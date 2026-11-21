@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Supplier Risk Scores</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1d2330;
+      --muted: #667085;
+      --border: #e4e7ec;
+      --accent: #2f5bea;
+      --high: #c4320a;
+      --high-bg: #fef3f2;
+      --medium: #b54708;
+      --medium-bg: #fffaeb;
+      --low: #067647;
+      --low-bg: #ecfdf3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header { padding: 24px 32px 8px; }
+    header h1 { margin: 0 0 4px; font-size: 22px; }
+    header p { margin: 0; color: var(--muted); font-size: 14px; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+      gap: 20px;
+      padding: 16px 32px 32px;
+    }
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 1fr; padding: 16px; }
+      header { padding: 20px 16px 8px; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .controls input {
+      flex: 1;
+      min-width: 180px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .controls button {
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .controls button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th {
+      text-align: left;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: #f9fafb; }
+    tbody tr.selected { background: #eef2ff; }
+    .tier {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .tier.HIGH { color: var(--high); background: var(--high-bg); }
+    .tier.MEDIUM { color: var(--medium); background: var(--medium-bg); }
+    .tier.LOW { color: var(--low); background: var(--low-bg); }
+    .tag {
+      font-size: 11px;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      margin-left: 6px;
+    }
+    .muted { color: var(--muted); }
+    #detail h2 { margin: 0 0 4px; font-size: 18px; }
+    #detail .uei { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+    .score-row { display: flex; gap: 12px; margin-bottom: 16px; }
+    .score-box {
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+    }
+    .score-box .label { font-size: 12px; color: var(--muted); }
+    .score-box .value { font-size: 22px; font-weight: 700; }
+    h3 { font-size: 13px; text-transform: uppercase; color: var(--muted); margin: 16px 0 8px; }
+    ul.reasons { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+    .bar-row { margin-bottom: 8px; font-size: 13px; }
+    .bar-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+    .bar-track { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); }
+    .error { color: var(--high); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Supplier Risk Scores</h1>
+    <p>Federal contractors scored on customer concentration and growth, using USAspending.gov contract data.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="controls">
+        <input id="search" type="search" placeholder="Search vendor or UEI">
+        <button class="tier-filter active" data-tier="ALL">All</button>
+        <button class="tier-filter" data-tier="HIGH">High</button>
+        <button class="tier-filter" data-tier="MEDIUM">Medium</button>
+        <button class="tier-filter" data-tier="LOW">Low</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Vendor</th>
+              <th class="num">Score</th>
+              <th>Tier</th>
+              <th>Top agency</th>
+              <th class="num">Top %</th>
+              <th class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody id="vendor-rows">
+            <tr><td colspan="6" class="muted">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="detail">
+      <p class="muted">Select a vendor to see why it got its score.</p>
+    </section>
+  </main>
+
+  <script>
+    // All data comes from our own REST API.
+    const API = "/api/vendors";
+
+    let vendors = [];          // everything from GET /api/vendors
+    let tierFilter = "ALL";    // which tier button is active
+    let selectedUei = null;    // which row is selected
+
+    // $51,272,732,407 -> "$51.3B"
+    function formatDollars(value) {
+      const n = Number(value) || 0;
+      if (n >= 1e9) return "$" + (n / 1e9).toFixed(1) + "B";
+      if (n >= 1e6) return "$" + (n / 1e6).toFixed(1) + "M";
+      if (n >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
+      return "$" + n.toFixed(0);
+    }
+
+    // Small helper to build an element. We always set text with textContent (never innerHTML)
+    // so a vendor name containing HTML can't inject code into the page (XSS).
+    function el(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined && text !== null) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function tierBadge(tier) {
+      return el("span", tier, "tier " + tier);
+    }
+
+    // --- vendor table ---
+
+    function renderTable() {
+      const query = document.getElementById("search").value.trim().toLowerCase();
+      const rows = vendors.filter(v =>
+        (tierFilter === "ALL" || v.riskTier === tierFilter) &&
+        (v.vendorName.toLowerCase().includes(query) || v.recipientUei.toLowerCase().includes(query))
+      );
+
+      const tbody = document.getElementById("vendor-rows");
+      tbody.replaceChildren();
+
+      if (rows.length === 0) {
+        const tr = el("tr");
+        const td = el("td", "No vendors match.", "muted");
+        td.colSpan = 6;
+        tr.append(td);
+        tbody.append(tr);
+        return;
+      }
+
+      for (const v of rows) {
+        const tr = el("tr");
+        if (v.recipientUei === selectedUei) tr.classList.add("selected");
+
+        const nameCell = el("td", v.vendorName);
+        if (v.dedicatedOperator) nameCell.append(el("span", "FFRDC / M&O", "tag"));
+
+        const tierCell = el("td");
+        tierCell.append(tierBadge(v.riskTier));
+
+        tr.append(
+          nameCell,
+          el("td", v.riskScore, "num"),
+          tierCell,
+          el("td", v.topAgency),
+          el("td", v.topAgencyPct.toFixed(1) + "%", "num"),
+          el("td", formatDollars(v.totalDollars), "num")
+        );
+        tr.addEventListener("click", () => showVendor(v.recipientUei));
+        tbody.append(tr);
+      }
+    }
+
+    // --- vendor detail panel ---
+
+    async function showVendor(uei) {
+      selectedUei = uei;
+      renderTable();
+
+      const panel = document.getElementById("detail");
+      panel.replaceChildren(el("p", "Loading…", "muted"));
+
+      try {
+        const response = await fetch(API + "/" + encodeURIComponent(uei));
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const v = await response.json();
+        renderDetail(v);
+      } catch (err) {
+        panel.replaceChildren(el("p", "Could not load vendor: " + err.message, "error"));
+      }
+    }
+
+    function scoreBox(label, value) {
+      const box = el("div", null, "score-box");
+      box.append(el("div", label, "label"), el("div", value, "value"));
+      return box;
+    }
+
+    function renderDetail(v) {
+      const panel = document.getElementById("detail");
+      panel.replaceChildren();
+
+      const title = el("h2", v.vendorName + " ");
+      title.append(tierBadge(v.riskTier));
+      panel.append(title);
+      panel.append(el("div", "UEI " + v.recipientUei + (v.dedicatedOperator ? " · FFRDC / M&O operator" : ""), "uei"));
+
+      const scores = el("div", null, "score-row");
+      scores.append(
+        scoreBox("Risk score", v.riskScore),
+        scoreBox("Concentration", v.concentrationRisk),
+        scoreBox("Growth", v.growthRisk)
+      );
+      panel.append(scores);
+
+      panel.append(el("h3", "Why"));
+      const reasons = el("ul", null, "reasons");
+      for (const reason of v.reasons) reasons.append(el("li", reason));
+      panel.append(reasons);
+
+      panel.append(el("h3", "Dollars by agency"));
+      for (const a of v.agencies) {
+        const row = el("div", null, "bar-row");
+        const label = el("div", null, "bar-label");
+        label.append(el("span", a.agency), el("span", formatDollars(a.dollars) + " · " + a.pct.toFixed(1) + "%", "muted"));
+        const track = el("div", null, "bar-track");
+        const fill = el("div", null, "bar-fill");
+        fill.style.width = Math.max(a.pct, 0.5) + "%";
+        track.append(fill);
+        row.append(label, track);
+        panel.append(row);
+      }
+
+      panel.append(el("p", "Scored " + new Date(v.scoredAt).toLocaleString(), "muted"));
+    }
+
+    // --- startup ---
+
+    async function loadVendors() {
+      try {
+        const response = await fetch(API);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        vendors = await response.json();
+        renderTable();
+      } catch (err) {
+        const tbody = document.getElementById("vendor-rows");
+        const tr = el("tr");
+        const td = el("td", "Could not load vendors: " + err.message, "error");
+        td.colSpan = 6;
+        tr.append(td);
+        tbody.replaceChildren(tr);
+      }
+    }
+
+    document.getElementById("search").addEventListener("input", renderTable);
+    for (const button of document.querySelectorAll(".tier-filter")) {
+      button.addEventListener("click", () => {
+        tierFilter = button.dataset.tier;
+        document.querySelectorAll(".tier-filter").forEach(b => b.classList.toggle("active", b === button));
+        renderTable();
+      });
+    }
+
+    loadVendors();
+  </script>
+</body>
+</html>
