@@ -2,18 +2,32 @@ spring:
   application:
     name: Award Ingestion Service
   kafka:
+    # address of kafka broker (Docker Compose overrides this with SPRING_KAFKA_BOOTSTRAP_SERVERS)
+    bootstrap-servers: kafka:29092
     producer:
-      # address of kafka broker
-      bootstrap-servers: kafka:29092
       # serializers tell kafka how to convert java objects (strings) into bytes
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
-# custom app properties
 
+  # --- Database: the harvester only READS the watchlist table ---
+  datasource:
+    url: jdbc:postgresql://postgres:5432/awarddb
+    driver-class-name: org.postgresql.Driver
+  sql:
+    init:
+      # run schema.sql on every startup (it uses CREATE TABLE IF NOT EXISTS, so it's safe)
+      mode: always
+
+
+# custom app properties
 app:
   # name of kafka topic we will publish raw awards to
   kafka-topic: raw-awards-topic
   # base URL for the USAspending API
   usaspending-api-url: https://api.usaspending.gov
-  # fixed delay for scheduled task - 5 mins
-  polling-delay-ms: 300000
+  # how many years of awards to fetch per vendor
+  lookback-years: 5
+  # max pages per vendor (100 awards per page, biggest awards first)
+  max-pages-per-vendor: 10
+  # fixed delay between harvest cycles - 6 hours (contract data doesn't change minute to minute)
+  polling-delay-ms: 21600000

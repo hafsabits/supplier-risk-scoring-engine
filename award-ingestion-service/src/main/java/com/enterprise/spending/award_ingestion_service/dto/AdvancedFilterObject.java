@@ -1,20 +1,26 @@
 package com.enterprise.spending.award_ingestion_service.dto;
 
-import java.util.List;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import lombok.Data;
-import com.fasterxml.jackson.annotation.JsonProperty;
 
-// SUMMARY: This DTO contains the detailed rules for filtering the awards.
-// We must always include the award types (Contracts, Grants, etc.) and the date range (time_period).
+import java.util.List;
+
+// SUMMARY: The rules for filtering awards.
+// We always send award types and a date range. recipient_search_text narrows it to one vendor.
 @Data
 @Builder
 public class AdvancedFilterObject {
-    private List<String> award_type_codes;
+    @JsonProperty("award_type_codes")
+    private List<String> awardTypeCodes;
 
     @JsonProperty("time_period")
     private List<TimePeriodObject> timePeriod;
-    
-    @JsonProperty("date_type") 
+
+    @JsonProperty("date_type")
     private String dateType;
+
+    // The API searches recipient name, UEI and DUNS for this text. We pass a UEI.
+    @JsonProperty("recipient_search_text")
+    private List<String> recipientSearchText;
 }

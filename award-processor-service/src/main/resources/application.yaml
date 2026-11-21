@@ -29,3 +29,6 @@ spring:
 app:
   kafka:
     topic: raw-awards-topic  # topic the Harvester is publishing to
+  scoring:
+    initial-delay-ms: 120000   # wait 2 minutes after startup before the first scoring run
+    delay-ms: 3600000          # then re-score every hour

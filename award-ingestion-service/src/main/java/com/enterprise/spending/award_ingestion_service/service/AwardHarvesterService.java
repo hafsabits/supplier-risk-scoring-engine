@@ -1,6 +1,7 @@
 package com.enterprise.spending.award_ingestion_service.service;
 
 import com.enterprise.spending.award_ingestion_service.dto.*;
+import com.enterprise.spending.award_ingestion_service.repository.WatchlistRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,50 +17,76 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
-// this class holds logic for polling and producing data from USAspending
+// SUMMARY: Vendor-centric harvester.
+// For every vendor on the watchlist, fetch all of its contract awards from the last N years
+// and send each one to Kafka. The processor saves them; the scoring service scores them.
 @Service
 public class AwardHarvesterService {
 
-    // Safety cap: 30 days of contract changes can be 100,000+ awards.
-    // 20 pages x 100 awards = 2,000 awards per cycle, enough for a demo.
-    private static final int MAX_PAGES = 20;
     private static final int PAGE_SIZE = 100; // the API's maximum
 
     @Value("${app.kafka-topic}")
     private String kafkaTopic;
 
+    @Value("${app.lookback-years}")
+    private int lookbackYears;
+
+    @Value("${app.max-pages-per-vendor}")
+    private int maxPagesPerVendor;
+
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final WebClient webClient;
+    private final WatchlistRepository watchlistRepository;
     private final ObjectMapper objectMapper = new ObjectMapper(); // turns Java objects into real JSON
 
-    public AwardHarvesterService(KafkaTemplate<String, String> kafkaTemplate, WebClient webClient) {
+    public AwardHarvesterService(KafkaTemplate<String, String> kafkaTemplate,
+                                 WebClient webClient,
+                                 WatchlistRepository watchlistRepository) {
         this.kafkaTemplate = kafkaTemplate;
         this.webClient = webClient;
+        this.watchlistRepository = watchlistRepository;
     }
 
-    // SUMMARY: Runs on a schedule. Fetches pages of awards until there are no more
-    // (or we hit MAX_PAGES) and sends each award to Kafka.
+    // SUMMARY: One harvest cycle = loop over the watchlist, harvest each vendor.
     @Scheduled(fixedDelayString = "${app.polling-delay-ms}")
     public void startAwardHarvesting() {
-        System.out.println("Starting data harvesting cycle...");
-        int currentPage = 1;
-        boolean hasMorePages;
-        do {
-            SpendingByAwardResponse response = fetchPageOfAwards(buildRequestBody(currentPage));
-            if (response == null || response.getPageMetadata() == null) {
-                System.out.println("   -> Empty response from API, stopping this cycle.");
-                break;
+        List<String> ueis = watchlistRepository.findAllUeis();
+        if (ueis.isEmpty()) {
+            System.out.println("Watchlist is empty. Add vendors to the watchlist table, then restart the harvester.");
+            return;
+        }
+        System.out.printf("Starting harvest cycle for %d vendors...%n", ueis.size());
+        for (String uei : ueis) {
+            try {
+                harvestVendor(uei);
+            } catch (Exception e) {
+                // one bad vendor (API error, timeout) shouldn't stop the whole cycle
+                System.out.println("   -> Failed to harvest " + uei + ": " + e.getMessage());
             }
-            processAndProduceAwards(response);
-            hasMorePages = Boolean.TRUE.equals(response.getPageMetadata().getHasNext());
-            currentPage++;
-        } while (hasMorePages && currentPage <= MAX_PAGES);
-        System.out.println("Data harvesting cycle complete.");
+        }
+        System.out.println("Harvest cycle complete.");
     }
 
-    // SUMMARY: Builds the JSON body the USAspending API expects.
-    public SpendingByAwardRequest buildRequestBody(int page) {
-        String startDate = LocalDate.now().minusDays(30).format(DateTimeFormatter.ISO_DATE);
+    // SUMMARY: Page through one vendor's awards, biggest first, up to maxPagesPerVendor.
+    private void harvestVendor(String uei) {
+        int currentPage = 1;
+        int sent = 0;
+        boolean hasMorePages;
+        do {
+            SpendingByAwardResponse response = fetchPageOfAwards(buildRequestBody(uei, currentPage));
+            if (response == null || response.getPageMetadata() == null) {
+                break;
+            }
+            sent += processAndProduceAwards(uei, response);
+            hasMorePages = Boolean.TRUE.equals(response.getPageMetadata().getHasNext());
+            currentPage++;
+        } while (hasMorePages && currentPage <= maxPagesPerVendor);
+        System.out.printf("   -> %s: sent %d awards%n", uei, sent);
+    }
+
+    // SUMMARY: Builds the API request for one vendor and one page.
+    public SpendingByAwardRequest buildRequestBody(String uei, int page) {
+        String startDate = LocalDate.now().minusYears(lookbackYears).format(DateTimeFormatter.ISO_DATE);
         String endDate = LocalDate.now().format(DateTimeFormatter.ISO_DATE);
 
         TimePeriodObject timePeriod = TimePeriodObject.builder()
@@ -68,9 +95,10 @@ public class AwardHarvesterService {
                 .build();
 
         AdvancedFilterObject filters = AdvancedFilterObject.builder()
-                .award_type_codes(List.of("A", "B", "C", "D")) // contract types
+                .awardTypeCodes(List.of("A", "B", "C", "D")) // contract types
                 .timePeriod(List.of(timePeriod))
-                .dateType("last_modified_date")
+                .dateType("action_date")                     // any activity on the award in the window
+                .recipientSearchText(List.of(uei))           // only this vendor
                 .build();
 
         List<String> fieldList = List.of(
@@ -105,21 +133,22 @@ public class AwardHarvesterService {
                 .block();
     }
 
-    // SUMMARY: Translates each raw award into an AwardMessage and sends it to Kafka.
-    private void processAndProduceAwards(SpendingByAwardResponse response) {
+    // SUMMARY: Translates each raw award and sends it to Kafka. Returns how many were sent.
+    private int processAndProduceAwards(String watchedUei, SpendingByAwardResponse response) {
         if (response.getResults() == null) {
-            return;
+            return 0;
         }
-        System.out.printf("   -> Processing %d awards from page %d...%n",
-                response.getResults().size(), response.getPageMetadata().getPage());
-
+        int sent = 0;
         for (Map<String, Object> raw : response.getResults()) {
             AwardMessage message = toAwardMessage(raw);
-            if (message.getAwardId() == null) {
-                continue; // can't store an award without an ID
+            // Text search can match more than we asked for. Keep only the exact vendor.
+            if (message.getAwardId() == null || !watchedUei.equals(message.getRecipientUei())) {
+                continue;
             }
             sendAwardToKafka(message);
+            sent++;
         }
+        return sent;
     }
 
     // SUMMARY: The translation step. API keys ("Award ID") -> our fields (awardId).

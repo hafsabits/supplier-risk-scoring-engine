@@ -1,3 +1,55 @@
-# 
-Supplier Risk Scoring Engine
+# Supplier Risk Scoring Engine
 
+Scores federal contractors on supplier risk using public contract data from [USAspending.gov](https://www.usaspending.gov/). Built with Java, Spring Boot, Kafka and PostgreSQL, running in Docker Compose.
+
+## How it works
+
+```
+USAspending API
+      │  harvester fetches 5 years of contract awards for each vendor on the watchlist
+      ▼
+award-ingestion-service ──► Kafka (raw-awards-topic) ──► award-processor-service
+                                                              │  saves awards
+                                                              │  scores vendors every hour
+                                                              ▼
+                                                         PostgreSQL
+                                                  watchlist · awards · vendor_scores
+```
+
+- **Watchlist:** the vendors (by UEI, the federal Unique Entity Identifier) to score, like a company's own supplier list.
+- **Scoring:** each vendor gets a 0–100 risk score, a tier (LOW / MEDIUM / HIGH) and plain-English reasons.
+
+## Scoring model (v1)
+
+| Signal | Measures | Risk rises when |
+|---|---|---|
+| Customer concentration (60%) | Share of dollars from the vendor's biggest agency | Above 30%, maximum at 90% |
+| Growth (40%) | Dollars from awards started in the last 12 months compared with the prior 4-year average | Above 1.5×, maximum at 5× |
+
+Vendors flagged as **dedicated operators** (national labs and other FFRDC / M&O contractors) are exempt from concentration risk, since serving one agency is their purpose. The rules live in `RiskScoringRules` and are unit tested.
+
+## Run it
+
+1. Copy `.env.example` to `.env` and fill in the values.
+2. Start everything:
+   ```bash
+   docker compose up --build
+   ```
+3. Add vendors to the `watchlist` table (and set `dedicated_operator = true` for FFRDC / M&O operators), then restart the harvester.
+4. Scores appear in the `vendor_scores` table about 2 minutes after the processor starts.
+
+Run the scoring unit tests:
+
+```bash
+cd award-processor-service && ./mvnw test -Dtest=RiskScoringRulesTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+## Known issues / fixes needed
+
+- **Growth signal is biased downward.** `Award Amount` is an award's lifetime value, so older awards look larger than new ones, and almost every vendor shows shrinking growth. Fix: use yearly obligations per fiscal year instead.
+- **Decline isn't handled.** A large drop in new awards is reported as "normal". It should be its own case, and possibly a risk.
+- **No vendor can reach HIGH.** With growth near 0, the maximum score is 60. Decide whether near-total single-agency dependence should be HIGH by itself.
+- **Dedicated operators are flagged by hand.** Detect FFRDC / M&O operators automatically.
+- **Large companies have many UEIs.** Divisions are scored separately; roll them up to a parent company.
+- **Harvester caps at each vendor's 1,000 largest awards.** Smaller recent awards can be missed.
+- **Both services share one database.** The harvester reads the watchlist directly; watchlist changes could be published through Kafka instead.

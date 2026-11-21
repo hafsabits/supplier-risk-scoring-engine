@@ -61,13 +61,15 @@ services:
       dockerfile: Dockerfile
     container_name: award_harvester
     depends_on:
-      - kafka # Needs Kafka to be up
+      - kafka     # sends awards to Kafka
+      - postgres  # reads the watchlist table
     environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      # Add other environment variables as needed
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
     networks:
       - scoring-net
-
   # 4. Award Processor Service (Second App - NEW)
   award-processor-service:
     build:
