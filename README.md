@@ -6,7 +6,7 @@ Scores federal contractors on supplier risk using public contract data from [USA
 
 ```
 USAspending API
-      │  harvester fetches 5 years of contract awards for each vendor on the watchlist
+      │  harvester fetches each watchlist vendor's largest awards (up to 1,000) active in the last 5 years
       ▼
 award-ingestion-service ──► Kafka (raw-awards-topic) ──► award-processor-service
                                                               │  saves awards
