@@ -11,7 +11,7 @@ USAspending API
 award-ingestion-service ──► Kafka (raw-awards-topic) ──► award-processor-service
                                                               │  saves awards
                                                               │  scores vendors every hour
-                                                              │  serves REST API + dashboard (:8080)
+                                                              │  serves REST API + dashboard on port 8080
                                                               ▼
                                                          PostgreSQL
                                                   watchlist · awards · vendor_scores
@@ -36,8 +36,24 @@ Vendors flagged as **dedicated operators** (national labs and other FFRDC / M&O 
    ```bash
    docker compose up --build
    ```
-3. Add vendors to the `watchlist` table (and set `dedicated_operator = true` for FFRDC / M&O operators), then restart the harvester.
-4. Scores appear about 2 minutes after the processor starts. Open the dashboard at http://localhost:8080/.
+3. Add vendors to the watchlist. Replace `<POSTGRES_USER>` with the value from your `.env`:
+   ```bash
+   docker exec -it postgres_db psql -U <POSTGRES_USER> -d awarddb -c "
+   INSERT INTO watchlist (recipient_uei, vendor_name, dedicated_operator) VALUES
+     ('JCBMLGPE6Z71', 'BOOZ ALLEN HAMILTON INC', false),
+     ('N3PBJAVNKF61', 'CACI, INC. - FEDERAL', false),
+     ('LUJEPCRRT377', 'NATIONAL TECHNOLOGY & ENGINEERING SOLUTIONS OF SANDIA, LLC', true)
+   ON CONFLICT DO NOTHING;"
+   ```
+   Set `dedicated_operator = true` for FFRDC / M&O operators such as national labs.
+4. Restart the harvester to fetch their awards right away:
+   ```bash
+   docker compose restart award-harvester-service
+   ```
+5. After the harvest finishes, restart the processor. Scores appear about 2 minutes later at http://localhost:8080/.
+   ```bash
+   docker compose restart award-processor-service
+   ```
 
 Run the unit tests:
 
@@ -55,6 +71,10 @@ cd award-processor-service && ./mvnw test -Dtest='RiskScoringRulesTest,VendorCon
 |---|---|
 | `GET /api/vendors` | All scored vendors, highest risk first |
 | `GET /api/vendors/{uei}` | One vendor's score, reasons and dollars by agency (404 if unknown) |
+
+## Design decisions
+
+Why the system is built this way: [docs/decisions](docs/decisions/)
 
 ## Known issues / fixes needed
 
